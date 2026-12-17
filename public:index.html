@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Магазин — оплата USDT (TRC20)</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--line:#2a2f3a;--tx:#e8eaf0;--mut:#8b93a5;--ac:#26a17b;--warn:#f0b429}
+@media(prefers-color-scheme:light){:root{--bg:#f5f6f8;--card:#fff;--line:#dfe3ea;--tx:#161a22;--mut:#5d6677}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}
+h1{font-size:20px;margin:0}main{max-width:900px;margin:0 auto;padding:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card h3{margin:0 0 4px}.mut{color:var(--mut);font-size:14px}.price{font-weight:700;font-size:18px;margin:10px 0}
+button{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:10px 16px;font:inherit;cursor:pointer}
+button.sec{background:transparent;color:var(--tx);border:1px solid var(--line)}button:disabled{opacity:.5}
+input{width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--tx);font:inherit}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.q button{padding:2px 10px}.mono{font-family:ui-monospace,monospace;word-break:break-all}
+.copy{display:flex;gap:8px;align-items:center;margin:6px 0 14px}.copy .mono{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
+.warn{background:rgba(240,180,41,.12);border:1px solid var(--warn);border-radius:8px;padding:10px 12px;margin:12px 0;font-size:14px}
+.ok{color:var(--ac);font-weight:700;font-size:20px}#qr{background:#fff;padding:10px;border-radius:8px;display:inline-block}
+.hide{display:none}
+</style></head><body>
+<header><h1>🛒 Магазин</h1><button class="sec" id="cartBtn">Корзина (<span id="cnt">0</span>)</button></header>
+<main>
+<section id="shop"><div class="grid" id="products"></div></section>
+<section id="cart" class="hide card"><h2 style="margin-top:0">Корзина</h2><div id="lines"></div>
+<p class="price">Итого: <span id="sum">0</span> USDT</p>
+<label class="mut">Ваш контакт для связи (email или Telegram)</label><input id="contact" maxlength="300" placeholder="@username или name@mail.com">
+<p id="err" style="color:#e5534b"></p>
+<button id="pay">Оплатить USDT (TRC20)</button> <button class="sec" id="back">← В магазин</button></section>
+<section id="order" class="hide card"></section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let products=[],cart={};try{cart=JSON.parse(localStorage.cart||'{}')}catch{}
+const show=n=>['shop','cart','order'].forEach(x=>$(x).classList.toggle('hide',x!==n));
+const saveCart=()=>{try{localStorage.cart=JSON.stringify(cart)}catch{}};
+function render(){
+  $('products').innerHTML=products.map(p=>`<div class="card"><h3>${esc(p.name)}</h3><div class="mut">${esc(p.desc||'')}</div><div class="price">${esc(p.price)} USDT</div><button data-add="${esc(p.id)}">В корзину</button></div>`).join('');
+  const ids=Object.keys(cart).filter(i=>products.find(p=>p.id===i)&&cart[i]>0);let sum=0,n=0;
+  $('lines').innerHTML=ids.map(i=>{const p=products.find(x=>x.id===i),q=cart[i];sum+=+p.price*q;n+=q;return `<div class="row"><span>${esc(p.name)}</span><span class="q"><button class="sec" data-d="${esc(i)}">−</button> ${q} <button class="sec" data-a="${esc(i)}">+</button></span><b>${(p.price*q).toFixed(2)}</b></div>`}).join('')||'<p class="mut">Пусто</p>';
+  $('sum').textContent=sum.toFixed(2);$('cnt').textContent=n;$('pay').disabled=!n;
+}
+document.addEventListener('click',e=>{const t=e.target,g=a=>t.dataset[a];
+  if(g('add')||g('a')){const i=g('add')||g('a');cart[i]=(cart[i]||0)+1}else if(g('d')){cart[g('d')]=Math.max(0,(cart[g('d')]||0)-1)}else return;saveCart();render()});
+$('cartBtn').onclick=()=>show('cart');$('back').onclick=()=>show('shop');
+$('pay').onclick=async()=>{$('err').textContent='';$('pay').disabled=true;
+  try{const r=await fetch('/api/orders',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({contact:$('contact').value,items:Object.entries(cart).filter(([,q])=>q>0).map(([id,qty])=>({id,qty}))})});
+    const o=await r.json();if(!r.ok)throw new Error(o.error);cart={};saveCart();render();location.hash=o.id;showOrder(o.id)}
+  catch(e){$('err').textContent=e.message}finally{$('pay').disabled=false}};
+let timer;
+async function showOrder(id){show('order');clearInterval(timer);let drawn=false;
+  const tick=async()=>{const r=await fetch('/api/orders/'+id);if(!r.ok){$('order').innerHTML='<p>Заказ не найден.</p>';clearInterval(timer);return}
+    const o=await r.json();
+    if(o.status==='paid'||o.status==='delivered'){clearInterval(timer);$('order').innerHTML=`<div class="ok">✅ Оплата получена</div><p>Заказ <span class="mono">${o.id}</span> оплачен. Продавец свяжется с вами по указанному контакту.</p><p class="mut">Транзакция: <a class="mono" target="_blank" rel="noopener" href="https://tronscan.org/#/transaction/${o.txid}">${o.txid}</a></p><button onclick="location.hash='';location.reload()">В магазин</button>`;return}
+    if(o.status==='expired'){clearInterval(timer);$('order').innerHTML='<p><b>Время заказа истекло.</b> Если вы уже отправили оплату — напишите продавцу, указав номер заказа: <span class="mono">'+o.id+'</span>.</p><button onclick="location.hash=\'\';location.reload()">Новый заказ</button>';return}
+    if(!drawn){drawn=true;$('order').innerHTML=`<h2 style="margin-top:0">Оплата заказа</h2>
+<p>Отправьте <b>ровно</b> сумму ниже в <b>USDT сети TRON (TRC20)</b>:</p>
+<div class="copy"><div class="mono" style="font-size:22px;font-weight:700">${o.amount}</div><button class="sec" data-copy="${o.amount}">Копировать</button><span>USDT</span></div>
+<p class="mut">на адрес:</p><div class="copy"><div class="mono">${o.address}</div><button class="sec" data-copy="${o.address}">Копировать</button></div>
+<div id="qr"></div>
+<div class="warn">⚠️ Сумма должна совпадать до последнего знака — по ней мы находим ваш платёж. Только сеть <b>TRC20</b> (TRON); отправка по другим сетям приведёт к потере средств. Комиссию сети оплачиваете вы (сверх суммы). Заказ действует до <b id="exp"></b>.</div>
+<p class="mut">⏳ Ждём платёж… страница обновится сама, её можно не закрывать (ссылка на заказ — в адресной строке).</p>`;
+      new QRCode($('qr'),{text:o.address,width:160,height:160});$('exp').textContent=new Date(o.expiresAt).toLocaleTimeString()}};
+  await tick();timer=setInterval(tick,5000)}
+document.addEventListener('click',async e=>{const c=e.target.dataset&&e.target.dataset.copy;if(c){try{await navigator.clipboard.writeText(c);e.target.textContent='Скопировано'}catch{}}});
+(async()=>{products=await (await fetch('/api/products')).json();render();if(/^#[0-9a-f]{24}$/.test(location.hash))showOrder(location.hash.slice(1))})();
+</script></body></html>

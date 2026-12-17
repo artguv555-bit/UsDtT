@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Админка</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;margin:0;padding:20px;background:#0f1115;color:#e8eaf0}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #2a2f3a;padding:6px 8px;text-align:left;vertical-align:top}
+input,button{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid #2a2f3a;background:#181b22;color:inherit}button{cursor:pointer}.mono{font-family:ui-monospace,monospace;word-break:break-all}a{color:#4cc2a0}.big{font-size:28px;font-weight:700}.box{background:#181b22;border:1px solid #2a2f3a;border-radius:12px;padding:14px;margin:12px 0}.s-paid,.s-delivered{color:#26a17b}.s-pending{color:#f0b429}.s-expired{color:#8b93a5}</style></head><body>
+<h1>Админка</h1>
+<div id="login"><input id="tok" type="password" placeholder="ADMIN_TOKEN"> <button id="go">Войти</button> <div id="lerr" style="color:#e5534b;margin-top:8px"></div></div>
+<div id="app" hidden>
+<div class="box"><div>Баланс кошелька</div><div class="big"><span id="usdt">…</span> USDT</div><div class="mono" id="addr"></div>
+<p>Вывод средств: деньги уже лежат на вашем адресе. Откройте этот адрес в своём кошельке (TronLink, Trust Wallet, Tronscan Wallet и т.п.) и отправляйте USDT куда нужно — на биржу или другой адрес. Для отправки TRC20 на кошельке нужен небольшой запас TRX (<span id="trx">…</span> TRX сейчас).</p><a id="scan" target="_blank" rel="noopener">Открыть в Tronscan</a></div>
+<div class="box"><b>Заказы</b> <span id="poll" style="color:#8b93a5"></span><table><thead><tr><th>Время</th><th>Статус</th><th>Сумма</th><th>Товары</th><th>Контакт</th><th>TX</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="box"><b>Входящие USDT за 7 дней</b> (для ручной сверки)<table><tbody id="inc"></tbody></table></div></div>
+<script>
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),$=i=>document.getElementById(i);let T='';
+const api=async(p,o={})=>{let r;try{r=await fetch(p,{...o,headers:{'x-admin-token':T,'content-type':'application/json'}})}catch(e){throw new Error('Нет связи с сервером. Откройте админку по адресу http://localhost:3000/admin (запущен ли node server.js?), а не как файл.')}
+if(!r.ok){let m='Ошибка '+r.status;try{m=(await r.json()).error||m}catch{}throw new Error(r.status===401?'Неверный токен — он должен совпадать с ADMIN_TOKEN в файле .env (после правки .env перезапустите сервер)':m)}return r.json()};
+async function load(){const d=await api('/api/admin/orders');$('poll').textContent=d.poll.ok?'· сверка с блокчейном ок':'· ошибка сверки: '+d.poll.error;
+$('rows').innerHTML=d.orders.map(o=>`<tr><td>${new Date(o.createdAt).toLocaleString()}</td><td class="s-${o.status}">${o.status}</td><td class="mono">${(o.amountMicro/1e6).toFixed(4)}</td><td>${o.items.map(i=>esc(i.name)+' ×'+i.qty).join('<br>')}</td><td>${esc(o.contact)}</td><td>${o.txid?`<a target=_blank rel=noopener href="https://tronscan.org/#/transaction/${o.txid}">${o.txid.slice(0,10)}…</a>`:''}</td><td>${o.status==='paid'?`<button data-id="${o.id}">Выдано</button>`:''}</td></tr>`).join('')}
+$('tok').addEventListener('keydown',e=>{if(e.key==='Enter')$('go').click()});$('go').onclick=async()=>{T=$('tok').value.trim();$('lerr').textContent='';try{await load();$('login').hidden=true;$('app').hidden=false;
+ api('/api/admin/balance').then(b=>{$('usdt').textContent=b.usdt;$('trx').textContent=b.trx;$('addr').textContent=b.address;$('scan').href='https://tronscan.org/#/address/'+b.address}).catch(e=>$('usdt').textContent='ошибка: '+e.message);
+ api('/api/admin/incoming').then(l=>$('inc').innerHTML=l.map(t=>`<tr><td>${new Date(t.time).toLocaleString()}</td><td class="mono">${t.amount}</td><td class="mono">${t.from}</td><td><a target=_blank rel=noopener href="https://tronscan.org/#/transaction/${t.txid}">tx</a></td></tr>`).join('')).catch(()=>{});
+ setInterval(load,15000)}catch(e){$('lerr').textContent=e.message}};
+document.addEventListener('click',async e=>{if(e.target.dataset.id){await api('/api/admin/mark',{method:'POST',body:JSON.stringify({id:e.target.dataset.id,status:'delivered'})});load()}});
+</script></body></html>
